@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PulseBoard Realtime</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; background:#0f0d0b; color:#f7eadb; }
+    * { box-sizing:border-box; } body { margin:0; min-height:100vh; background:radial-gradient(circle at top,#2c1f16,#0f0d0b 45%); }
+    header { padding:28px 36px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #3b2a20; }
+    h1 { margin:0; letter-spacing:-.04em; } .accent { color:#efb366; }
+    main { padding:28px 36px; } .toolbar { display:flex; gap:12px; margin-bottom:24px; flex-wrap:wrap; }
+    input, select, button { border:1px solid #553a28; background:#17120f; color:#f7eadb; padding:11px 13px; border-radius:10px; }
+    button { cursor:pointer; background:#d77d32; border-color:#d77d32; color:#140c07; font-weight:800; }
+    .board { display:grid; grid-template-columns:repeat(4,minmax(220px,1fr)); gap:16px; overflow-x:auto; }
+    .column { min-height:420px; background:#17120f; border:1px solid #3b2a20; border-radius:16px; padding:14px; }
+    .column h2 { font-size:14px; text-transform:uppercase; letter-spacing:.12em; color:#c99566; }
+    .card { background:#241a14; border:1px solid #523725; border-radius:12px; padding:13px; margin:10px 0; cursor:grab; }
+    .card strong { display:block; margin-bottom:6px; } .card small { color:#a98d78; }
+    #status { color:#a98d78; font-size:13px; }
+    @media(max-width:800px){ header,main{padding:20px}.board{grid-template-columns:repeat(4,260px)} }
+  </style>
+</head>
+<body>
+<header><div><h1>Pulse<span class="accent">Board</span></h1><div id="status">Connecting…</div></div><button onclick="createBoard()">New board</button></header>
+<main>
+  <div class="toolbar">
+    <select id="boards" onchange="selectBoard()"></select>
+    <input id="taskTitle" placeholder="New task title" />
+    <button onclick="createTask()">Add task</button>
+  </div>
+  <section class="board" id="board"></section>
+</main>
+<script>
+const columns = [['backlog','Backlog'],['in_progress','In progress'],['review','Review'],['done','Done']];
+let boardId = null, socket = null, tasks = [];
+async function api(path, options={}) { const r=await fetch(path,{headers:{'Content-Type':'application/json'},...options}); if(!r.ok) throw new Error((await r.json()).detail||r.statusText); return r.json(); }
+async function loadBoards(){ const boards=await api('/api/boards'); if(!boards.length){ const b=await api('/api/boards',{method:'POST',body:JSON.stringify({name:'Product Launch'})}); boards.push(b); } const s=document.querySelector('#boards'); s.innerHTML=boards.map(b=>`<option value="${b.id}">${b.name}</option>`).join(''); boardId=s.value; await selectBoard(); }
+async function createBoard(){ const name=prompt('Board name'); if(!name)return; await api('/api/boards',{method:'POST',body:JSON.stringify({name})}); loadBoards(); }
+async function selectBoard(){ boardId=document.querySelector('#boards').value; tasks=await api(`/api/boards/${boardId}/tasks`); render(); connect(); }
+function connect(){ if(socket) socket.close(); socket=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/${boardId}`); socket.onopen=()=>status.textContent='Live collaboration connected'; socket.onclose=()=>status.textContent='Disconnected'; socket.onmessage=async()=>{ tasks=await api(`/api/boards/${boardId}/tasks`); render(); }; }
+async function createTask(){ const input=document.querySelector('#taskTitle'); if(!input.value.trim())return; await api('/api/tasks',{method:'POST',body:JSON.stringify({board_id:boardId,title:input.value})}); input.value=''; }
+async function moveTask(id,status){ const task=tasks.find(t=>t.id===id); await api(`/api/tasks/${id}`,{method:'PATCH',body:JSON.stringify({expected_version:task.version,status})}); }
+function render(){ const root=document.querySelector('#board'); root.innerHTML=columns.map(([key,label])=>`<div class="column" ondragover="event.preventDefault()" ondrop="moveTask(event.dataTransfer.getData('id'),'${key}')"><h2>${label}</h2>${tasks.filter(t=>t.status===key).map(t=>`<article class="card" draggable="true" ondragstart="event.dataTransfer.setData('id','${t.id}')"><strong>${escapeHtml(t.title)}</strong><small>v${t.version} · ${new Date(t.updated_at).toLocaleTimeString()}</small></article>`).join('')}</div>`).join(''); }
+function escapeHtml(v){ const d=document.createElement('div'); d.textContent=v; return d.innerHTML; }
+loadBoards();
+</script>
+</body>
+</html>

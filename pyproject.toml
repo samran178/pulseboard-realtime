@@ -1,0 +1,12 @@
+[project]
+name = "pulseboard-realtime"
+version = "1.0.0"
+description = "Realtime collaborative Kanban board with WebSockets and optimistic concurrency"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
